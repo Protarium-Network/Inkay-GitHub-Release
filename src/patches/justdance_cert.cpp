@@ -3,10 +3,6 @@
 #include <string_view>
 #include <coreinit/dynload.h>
 #include <coreinit/title.h>
-#include <coreinit/exception.h>
-#include <coreinit/debug.h>
-#include <coreinit/memorymap.h>
-#include <cstdio>
 
 #include "config.h"
 #include "Notification.h"
@@ -109,31 +105,6 @@ const uint32_t RMC_TRAP_ADDR = 0x04d4e62c;
 const uint32_t RMC_TRAP_ORIG = 0x7ffff808; // twu r31, r31
 const uint32_t RMC_TRAP_NOP = 0x60000000;  // nop
 
-// Crash reporter (debug): JD2015 dies silently right after the RDV login. On DSI/ISI/program
-// exceptions, show the faulting PC/LR + back-trace as RPX addresses (0x02000000-based, same
-// numbering as the RE tools) via OSFatal, so the console screen tells us where it died.
-// ponytail: debug-only, remove once JD2015 online is stable.
-uint32_t jd15Text = 0, jd15TextSize = 0;
-uint32_t rpxAddr(uint32_t a) { return (a >= jd15Text && a < jd15Text + jd15TextSize) ? a - jd15Text + 0x0200'0000 : a; }
-BOOL jd15Crash(OSContext *ctx, const char *what) {
-    static char buf[768];
-    int n = snprintf(buf, sizeof buf, "JD2015 %s\nPC %08X LR %08X\nDAR %08X DSISR %08X\nr3 %08X r4 %08X r31 %08X\nstack:",
-                    what, rpxAddr(ctx->srr0), rpxAddr(ctx->lr), ctx->dar, ctx->dsisr, ctx->gpr[3], ctx->gpr[4], ctx->gpr[31]);
-    uint32_t sp = ctx->gpr[1];
-    for (int i = 0; i < 14 && n < (int)sizeof buf - 12; i++) {
-        if (!sp || (sp & 3) || !OSIsAddressValid(sp) || !OSIsAddressValid(sp + 4)) break;
-        uint32_t next = *(uint32_t *)sp;
-        if (!next || (next & 3) || !OSIsAddressValid(next + 4)) break;
-        n += snprintf(buf + n, sizeof buf - n, "%s%08X", i % 5 ? " " : "\n", rpxAddr(*(uint32_t *)(next + 4)));
-        sp = next;
-    }
-    OSFatal(buf);
-    return FALSE;
-}
-BOOL jd15Dsi(OSContext *c) { return jd15Crash(c, "DSI"); }
-BOOL jd15Isi(OSContext *c) { return jd15Crash(c, "ISI"); }
-BOOL jd15Prog(OSContext *c) { return jd15Crash(c, "PROGRAM"); }
-
 void patch_justdance2015() {
     const uint64_t title_id = OSGetTitleID();
     bool isJd15 = false;
@@ -144,10 +115,6 @@ void patch_justdance2015() {
         DEBUG_FUNCTION_LINE("JD cert patch skipped: engine RPL not found or not loaded");
         return;
     }
-    jd15Text = rpx->textAddr; jd15TextSize = rpx->textSize;
-    OSSetExceptionCallbackEx(OS_EXCEPTION_MODE_GLOBAL_ALL_CORES, OS_EXCEPTION_TYPE_DSI, jd15Dsi);
-    OSSetExceptionCallbackEx(OS_EXCEPTION_MODE_GLOBAL_ALL_CORES, OS_EXCEPTION_TYPE_ISI, jd15Isi);
-    OSSetExceptionCallbackEx(OS_EXCEPTION_MODE_GLOBAL_ALL_CORES, OS_EXCEPTION_TYPE_PROGRAM, jd15Prog);
     int applied = 0;
     for (const auto &p : JD15_PATCHES) {
         const uint32_t off = p.addr - 0x0200'0000;
@@ -178,6 +145,21 @@ void patch_justdance2015() {
         }
     }
     if (applied) ShowNotification("Just Dance 2015: online patches applied");
+}
+
+// ---- Just Dance 2014 (same ITF framework / UbiServices cert pin as 2015, older build, rpx sha1 c04825c7...).
+// Not title-gated: both validator prologues must match before anything is written.
+void patch_justdance2014() {
+    auto rpx = search_for_rpl(JD15_RPX);
+    if (!rpx || 0x041bba70 - 0x0200'0000u > rpx->textSize) return;
+    auto *validate = reinterpret_cast<uint32_t *>(rpx->textAddr + (0x041bb638 - 0x0200'0000));
+    auto *dates = reinterpret_cast<uint32_t *>(rpx->textAddr + (0x041bb504 - 0x0200'0000));
+    if (validate[0] != 0x9421ff28 || validate[1] != 0xbf2100bc || dates[0] != 0x9421ffc8 || dates[1] != 0x93c10030) return;
+    replace_instruction(&validate[0], 0x9421ff28, NEW_0);
+    replace_instruction(&validate[1], 0xbf2100bc, NEW_1);
+    replace_instruction(&dates[0], 0x9421ffc8, NEW_0);
+    replace_instruction(&dates[1], 0x93c10030, NEW_1);
+    ShowNotification("Just Dance 2014: online patches applied");
 }
 
 // ---- Just Dance 2016 (UbiArt engine, same wiiu_ua_engine_f.rpx name as 2017-2019 but a
@@ -278,6 +260,7 @@ void patch_justdance_cert() {
     const uint64_t title_id = OSGetTitleID();
     if ((title_id & TITLE_TYPE_MASK) != TITLE_TYPE_GAME) return;
 
+    patch_justdance2014();
     patch_justdance2015();
     patch_justdance2016();
 

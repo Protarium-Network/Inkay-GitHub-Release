@@ -18,10 +18,10 @@
 - Miiverse (in-game)
 - Miiverse applet
 - Demaecan
-- Just Dance 2015-2019
-- Lost Reavers
-- FIFA 13
+- Just Dance 2014-2019
 - Rayman Legends
+- FIFA 13
+- Lost Reavers
 - Need for Speed Most Wanted U
 Inkay also includes game-specific patches to add extra features:
 - Modpack-specific matchmaking for global, regional rooms (by simulating extra DLC) - **Mario Kart 8**
