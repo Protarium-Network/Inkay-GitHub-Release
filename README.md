@@ -21,6 +21,7 @@
 - Just Dance 2014-2019
 - Rayman Legends
 - FIFA 13
+- NBA 2K13
 - Lost Reavers
 - Need for Speed Most Wanted U
 Inkay also includes game-specific patches to add extra features:
